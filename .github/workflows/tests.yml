@@ -1,0 +1,64 @@
+name: tests
+
+on:
+    push:
+        branches: [ master ]
+    pull_request:
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    tests:
+        runs-on: ubuntu-latest
+
+        strategy:
+            fail-fast: false
+            matrix:
+                php: [ '8.2', '8.3', '8.4', '8.5' ]
+                laravel: [ '9', '10', '11', '12', '13' ]
+                guzzle: [ '7' ]
+                include:
+                    # laravel/framework 는 13.x 부터 Guzzle 8 을 허용한다.
+                    - { php: '8.3', laravel: '13', guzzle: '8' }
+                    - { php: '8.4', laravel: '13', guzzle: '8' }
+                    - { php: '8.5', laravel: '13', guzzle: '8' }
+                exclude:
+                    - { php: '8.3', laravel: '9' }
+                    - { php: '8.4', laravel: '9' }
+                    - { php: '8.5', laravel: '9' }
+                    - { php: '8.4', laravel: '10' }
+                    - { php: '8.5', laravel: '10' }
+                    - { php: '8.5', laravel: '11' }
+                    - { php: '8.2', laravel: '13' }
+
+        name: PHP ${{ matrix.php }} - Laravel ${{ matrix.laravel }} - Guzzle ${{ matrix.guzzle }}
+
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: shivammathur/setup-php@v2
+              with:
+                  php-version: ${{ matrix.php }}
+                  tools: composer:v2
+                  coverage: none
+
+            - run: composer validate --strict --no-check-lock
+
+            # 지원이 끝난 라라벨은 보안 권고 때문에 Composer 가 설치를 막는다. CI 에서만 해제한다.
+            - name: Allow installing end-of-life Laravel versions
+              if: contains(fromJSON('["9", "10", "11"]'), matrix.laravel)
+              run: composer config policy.advisories.block false
+
+            - name: Install dependencies
+              run: |
+                  composer require --no-interaction --no-update \
+                      "illuminate/support:^${{ matrix.laravel }}.0" \
+                      "illuminate/notifications:^${{ matrix.laravel }}.0" \
+                      "guzzlehttp/guzzle:^${{ matrix.guzzle }}.0"
+                  composer update --prefer-dist --no-interaction --no-progress
+                  composer show laravel/framework | grep versions
+                  composer show guzzlehttp/guzzle | grep versions
+
+            - run: vendor/bin/phpunit

@@ -1,0 +1,56 @@
+{
+    "name": "daworks/laravel-hackle-message-api",
+    "description": "핵클 메시지 API로 문자(SMS/LMS/MMS)와 카카오 알림톡을 보내는 비공식 라라벨 알림 채널 (Unofficial Hackle Message API notification channels for Laravel)",
+    "keywords": [
+        "laravel",
+        "notification-channel",
+        "hackle",
+        "sms",
+        "alimtalk",
+        "kakao"
+    ],
+    "license": "Apache-2.0",
+    "homepage": "https://github.com/Daworks/laravel-hackle-message-api",
+    "support": {
+        "issues": "https://github.com/Daworks/laravel-hackle-message-api/issues",
+        "source": "https://github.com/Daworks/laravel-hackle-message-api"
+    },
+    "authors": [
+        {
+            "name": "Deokhyoung Lee"
+        }
+    ],
+    "require": {
+        "php": "^8.2",
+        "ext-json": "*",
+        "guzzlehttp/guzzle": "^7.8|^8.0",
+        "illuminate/notifications": "^9.0|^10.0|^11.0|^12.0|^13.0",
+        "illuminate/support": "^9.0|^10.0|^11.0|^12.0|^13.0"
+    },
+    "require-dev": {
+        "orchestra/testbench": "^7.0|^8.0|^9.0|^10.0|^11.0",
+        "phpunit/phpunit": "^9.6|^10.0|^11.0|^12.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "Daworks\\HackleMessage\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Daworks\\HackleMessage\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Daworks\\HackleMessage\\HackleMessageServiceProvider"
+            ]
+        }
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}
