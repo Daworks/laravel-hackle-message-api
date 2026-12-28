@@ -21,10 +21,10 @@ class SenderProfile extends Response
     {
         parent::__construct($payload);
 
-        $this->profileKey = $this->get('profileKey');
-        $this->channelId = $this->get('channelId');
-        $this->status = $this->get('status');
-        $this->categoryCodes = (array) $this->get('categoryCodes', []);
-        $this->createdAt = $this->get('createdAt');
+        $this->profileKey = $this->scalar('profileKey');
+        $this->channelId = $this->scalar('channelId');
+        $this->status = $this->scalar('status');
+        $this->categoryCodes = $this->array('categoryCodes');
+        $this->createdAt = $this->scalar('createdAt');
     }
 }

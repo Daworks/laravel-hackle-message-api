@@ -15,8 +15,8 @@ class Sender extends Response
     {
         parent::__construct($payload);
 
-        $this->senderNumber = $this->get('senderNumber');
-        $this->status = $this->get('status');
-        $this->createdAt = $this->get('createdAt');
+        $this->senderNumber = $this->scalar('senderNumber');
+        $this->status = $this->scalar('status');
+        $this->createdAt = $this->scalar('createdAt');
     }
 }

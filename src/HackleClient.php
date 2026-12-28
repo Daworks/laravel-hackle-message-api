@@ -6,7 +6,7 @@ use Closure;
 use Daworks\HackleMessage\Exceptions\ApiException;
 use Daworks\HackleMessage\Exceptions\ConfigurationException;
 use Daworks\HackleMessage\Exceptions\DuplicateRequestException;
-use Daworks\HackleMessage\Exceptions\InvalidMessageException;
+use Daworks\HackleMessage\Exceptions\HackleException;
 use Daworks\HackleMessage\Exceptions\NoResponseException;
 use Daworks\HackleMessage\Exceptions\RateLimitException;
 use Daworks\HackleMessage\Exceptions\UnexpectedResponseException;
@@ -17,6 +17,7 @@ use GuzzleHttp\Exception\GuzzleException;
 use Illuminate\Support\Str;
 use Psr\Http\Message\ResponseInterface;
 use SensitiveParameter;
+use SensitiveParameterValue;
 
 /**
  * 핵클 메시지 API 의 HTTP 요청, 재시도, 오류 변환을 맡는다.
@@ -34,7 +35,8 @@ class HackleClient
     /** 멱등키는 10분 동안 유효하다. 여유를 두고 이 시간(초)이 지나면 재시도하지 않는다. */
     private const IDEMPOTENCY_WINDOW = 540;
 
-    private string $apiKey;
+    /** dump() 와 dd() 에서도 값이 드러나지 않게 감싼다. */
+    private SensitiveParameterValue $apiKey;
 
     private string $baseUrl;
 
@@ -50,7 +52,7 @@ class HackleClient
     public function __construct(#[SensitiveParameter] array $config)
     {
         // 설정이 비어 있어도 객체는 만든다. 오류는 실제로 요청할 때 알린다.
-        $this->apiKey = trim((string) ($config['api_key'] ?? ''));
+        $this->apiKey = new SensitiveParameterValue(trim((string) ($config['api_key'] ?? '')));
         $this->baseUrl = rtrim((string) ($config['base_url'] ?? '') ?: self::BASE_URL, '/');
         $this->retryTimes = max(0, (int) self::number($config['retry_times'] ?? null, 1));
         $this->retryMaxWait = max(0, (int) self::number($config['retry_max_wait'] ?? null, 5));
@@ -99,11 +101,7 @@ class HackleClient
         ?string $idempotencyKey = null
     ): SendResponse {
         $idempotencyKey ??= (string) Str::uuid();
-
-        // '$' 는 끝의 줄바꿈을 허용하므로 'D' 를 붙인다.
-        if (! preg_match('/^[A-Za-z0-9_-]{1,64}$/D', $idempotencyKey)) {
-            throw new InvalidMessageException('멱등키는 영문, 숫자, 하이픈, 언더스코어로 64자까지 쓸 수 있습니다.');
-        }
+        IdempotencyKey::assertValid($idempotencyKey);
 
         $reserved = isset($body['scheduledAt']);
         $afterNoResponse = false;
@@ -113,13 +111,18 @@ class HackleClient
                 'json' => $body,
                 'headers' => ['X-IDEMPOTENCY-KEY' => $idempotencyKey],
             ], retryNoResponse: true, afterNoResponse: $afterNoResponse);
-        } catch (DuplicateRequestException $e) {
-            // 직전 시도에서 응답만 받지 못했고, 그 요청은 이미 접수되었다는 뜻이다.
-            if ($afterNoResponse) {
+        } catch (HackleException $e) {
+            if (! $afterNoResponse) {
+                throw $e;
+            }
+
+            // 앞선 시도에서 응답만 받지 못했고, 그 요청은 이미 접수되었다는 뜻이다.
+            if ($e instanceof DuplicateRequestException) {
                 return new SendResponse([], $reserved, true);
             }
 
-            throw $e;
+            // 마지막 시도가 거절되었어도 응답을 받지 못한 시도는 접수되었을 수 있다.
+            throw $e->markAsPossiblyAccepted();
         }
 
         if (! is_string($payload['messageKey'] ?? null) || $payload['messageKey'] === '') {
@@ -182,7 +185,7 @@ class HackleClient
         $this->assertConfigured();
 
         $options['headers'] = ($options['headers'] ?? []) + [
-            'X-HACKLE-API-KEY' => $this->apiKey,
+            'X-HACKLE-API-KEY' => $this->apiKey->getValue(),
             'Accept' => 'application/json',
         ];
         $options['http_errors'] = false;
@@ -222,7 +225,7 @@ class HackleClient
                 throw $error;
             }
 
-            $afterNoResponse = $response === null;
+            $afterNoResponse = $afterNoResponse || $response === null;
 
             ($this->sleeper)($wait);
         }
@@ -266,7 +269,7 @@ class HackleClient
     /** API 키와 전화번호로 보이는 숫자열을 가린다. */
     private function mask(#[SensitiveParameter] string $text): string
     {
-        $text = str_replace($this->apiKey, '[가림]', $text);
+        $text = str_replace($this->apiKey->getValue(), '[가림]', $text);
 
         return preg_replace('/\+?\d(?:[\s.()-]*\d){7,}/', '[가림]', $text) ?? '';
     }
@@ -284,7 +287,7 @@ class HackleClient
 
     private function assertConfigured(): void
     {
-        if ($this->apiKey === '') {
+        if ($this->apiKey->getValue() === '') {
             throw new ConfigurationException('핵클 메시지 API 키가 설정되지 않았습니다. (HACKLE_MESSAGE_API_KEY)');
         }
 
@@ -297,11 +300,5 @@ class HackleClient
     private static function number(mixed $value, int $default): int|float
     {
         return is_numeric($value) ? $value + 0 : $default;
-    }
-
-    /** dump() 등으로 API 키가 드러나지 않게 한다. */
-    public function __debugInfo(): array
-    {
-        return ['baseUrl' => $this->baseUrl, 'apiKey' => $this->apiKey === '' ? '' : '[가림]'];
     }
 }

@@ -35,7 +35,7 @@ class AlimTalk
      *
      * @throws \Daworks\HackleMessage\Exceptions\HackleException
      */
-    public function send(AlimTalkMessage $message): SendResponse
+    public function send(#[SensitiveParameter] AlimTalkMessage $message): SendResponse
     {
         $message->validate();
         $message->getFallback()?->uploadFiles($this->sms->uploadFile(...));
@@ -70,7 +70,7 @@ class AlimTalk
             $contents
         ));
 
-        return $image->url !== null ? $image : throw new UnexpectedResponseException(201);
+        return ! in_array($image->url, [null, ''], true) ? $image : throw new UnexpectedResponseException(201);
     }
 
     /**
@@ -108,11 +108,14 @@ class AlimTalk
     {
         $payload = $this->getTemplate($templateCode, '', $profileKey);
 
-        if (! is_array($payload['template'] ?? null)) {
+        $template = $payload['template'] ?? null;
+        $detail = $payload['detail'] ?? [];
+
+        if (! is_array($template) || $template === [] || ! is_array($detail)) {
             throw new UnexpectedResponseException(200);
         }
 
-        return new Template($payload['template'], (array) ($payload['detail'] ?? []));
+        return new Template($template, $detail);
     }
 
     /**
@@ -139,7 +142,7 @@ class AlimTalk
     {
         $payload = $this->client->get('/v1/messages/kakao/alimtalk/template-categories');
 
-        return Response::collect((array) ($payload['categories'] ?? []));
+        return Response::collect($payload['categories'] ?? null);
     }
 
     private function getTemplate(string $templateCode, string $suffix, ?string $profileKey): array

@@ -16,12 +16,14 @@ use Daworks\HackleMessage\Sms\SmsMessage;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
+use Symfony\Component\VarDumper\Cloner\VarCloner;
+use Symfony\Component\VarDumper\Dumper\CliDumper;
 
 class ErrorHandlingTest extends TestCase
 {
     private function send(): SendResponse
     {
-        return Hackle::sms()->send((new SmsMessage)->to(self::TO)->content('본문'));
+        return Hackle::sms()->send((new SmsMessage)->to(self::TO)->content(self::CONTENT));
     }
 
     private function sendAndCatch(): HackleException
@@ -99,7 +101,14 @@ class ErrorHandlingTest extends TestCase
 
     public function test_the_client_does_not_expose_the_key_when_dumped(): void
     {
-        $this->assertStringNotContainsString(self::API_KEY, print_r($this->app->make(HackleClient::class), true));
+        $client = $this->app->make(HackleClient::class);
+
+        $this->assertStringNotContainsString(self::API_KEY, print_r($client, true));
+        // dump() 와 dd() 는 __debugInfo() 가 있어도 원래 프로퍼티를 함께 보여 준다.
+        $this->assertStringNotContainsString(
+            self::API_KEY,
+            (new CliDumper)->dump((new VarCloner)->cloneVar($client), true)
+        );
     }
 
     public function test_no_response_is_retried_with_the_same_idempotency_key(): void
@@ -144,6 +153,76 @@ class ErrorHandlingTest extends TestCase
         // 429 로 거절된 요청은 접수되지 않았으므로 성공으로 보지 않는다.
         $this->fake([$this->rateLimited('1'), $this->reply(409, ['code' => 'A301'])]);
         $this->assertInstanceOf(DuplicateRequestException::class, $this->sendAndCatch());
+    }
+
+    /** 무응답이 한 번이라도 있었으면 마지막 응답이 무엇이든 접수되었을 가능성이 남는다. */
+    public function test_a_lost_response_is_remembered_across_mixed_retries(): void
+    {
+        $lost = $this->timeout();
+        $limited = fn () => $this->rateLimited('1');
+        $error = fn (int $status, string $code) => $this->reply($status, ['code' => $code]);
+
+        // [재시도 횟수, 응답 순서, 예외, 접수 가능성]
+        $cases = [
+            '무응답, 429' => [1, [$lost, $limited()], RateLimitException::class, true],
+            '무응답, 기다릴 수 없는 429' => [2, [$lost, $this->rateLimited('30')], RateLimitException::class, true],
+            '무응답, 400' => [1, [$lost, $error(400, 'A312')], ApiException::class, true],
+            '무응답, 402' => [1, [$lost, $error(402, 'A500')], ApiException::class, true],
+            '무응답, 500' => [1, [$lost, $error(500, 'A900')], ApiException::class, true],
+            '무응답, 503 단가 미설정' => [1, [$lost, $error(503, 'A501')], ApiException::class, true],
+            '무응답, 429, 429' => [2, [$lost, $limited(), $limited()], RateLimitException::class, true],
+            '무응답, 429, 400' => [2, [$lost, $limited(), $error(400, 'A312')], ApiException::class, true],
+            '무응답, 429, 500' => [2, [$lost, $limited(), $error(500, 'A900')], ApiException::class, true],
+            '429, 무응답' => [1, [$limited(), $lost], NoResponseException::class, true],
+            '429, 무응답, 429' => [2, [$limited(), $lost, $limited()], RateLimitException::class, true],
+            '429, 429' => [1, [$limited(), $limited()], RateLimitException::class, false],
+            '429, 400' => [1, [$limited(), $error(400, 'A312')], ApiException::class, false],
+            '429, 500' => [1, [$limited(), $error(500, 'A900')], ApiException::class, true],
+            '429, 429, 409' => [2, [$limited(), $limited(), $error(409, 'A301')], DuplicateRequestException::class, true],
+        ];
+
+        foreach ($cases as $name => [$retryTimes, $responses, $exception, $mayHaveBeenAccepted]) {
+            $this->setConfig('retry_times', $retryTimes);
+            $this->fake($responses);
+
+            $e = $this->sendAndCatch();
+
+            $this->assertInstanceOf($exception, $e, $name);
+            $this->assertSame($mayHaveBeenAccepted, $e->mayHaveBeenAccepted(), $name);
+            $this->assertSameKeyForAll(count($responses), $name);
+        }
+    }
+
+    public function test_a_duplicate_after_any_lost_response_means_it_was_already_accepted(): void
+    {
+        $lost = $this->timeout();
+        $limited = fn () => $this->rateLimited('1');
+
+        foreach ([
+            '무응답, 429, 409' => [$lost, $limited()],
+            '무응답, 429, 429, 409' => [$lost, $limited(), $limited()],
+            '429, 무응답, 409' => [$limited(), $lost],
+            '무응답, 무응답, 409' => [$lost, $lost],
+        ] as $name => $responses) {
+            $this->setConfig('retry_times', count($responses));
+            $this->fake([...$responses, $this->reply(409, ['code' => 'A301'])]);
+
+            $this->assertTrue($this->send()->wasAlreadyAccepted(), $name);
+            $this->assertSameKeyForAll(count($responses) + 1, $name);
+        }
+
+        // 첫 요청이 핵클에 닿지 않았던 경우에는 평소처럼 접수된다.
+        $this->fake([$lost, $limited(), $this->accepted('msg_3')]);
+        $response = $this->send();
+        $this->assertSame('msg_3', $response->messageKey);
+        $this->assertFalse($response->wasAlreadyAccepted());
+        $this->assertSame([0.5, 1.0], $this->sleeps);
+    }
+
+    private function assertSameKeyForAll(int $requests, string $name): void
+    {
+        $this->assertCount($requests, $this->history, $name);
+        $this->assertCount(1, array_unique(array_map(fn ($i) => $this->sentKey($i), range(0, $requests - 1))), $name);
     }
 
     public function test_rate_limits_wait_for_retry_after(): void
@@ -215,6 +294,72 @@ class ErrorHandlingTest extends TestCase
 
         $this->assertInstanceOf(UnexpectedResponseException::class, $e);
         $this->assertTrue($e->mayHaveBeenAccepted());
+    }
+
+    public function test_malformed_query_and_image_responses_are_rejected(): void
+    {
+        $senders = fn () => Hackle::sms()->senders();
+        $profiles = fn () => Hackle::alimTalk()->senderProfiles();
+        $templates = fn () => Hackle::alimTalk()->templates();
+        $template = fn () => Hackle::alimTalk()->template('T1');
+        $histories = fn () => Hackle::alimTalk()->reviewHistories('T1');
+        $categories = fn () => Hackle::alimTalk()->templateCategories();
+        $image = fn () => Hackle::alimTalk()->uploadImage('a.jpg', 'bytes');
+        $cases = [];
+
+        // 성공 상태 코드에 담긴 오류는 빈 목록이나 항목 하나로 보이면 안 된다.
+        foreach ([$senders, $profiles, $templates, $template, $histories, $categories, $image] as $call) {
+            $cases[] = [$call, ['code' => 'A900', 'message' => 'Internal server error']];
+            $cases[] = [$call, ['error' => ['code' => 'X']]];
+        }
+
+        array_push(
+            $cases,
+            [$senders, [['senderNumber' => self::FROM], 'text']],
+            [$senders, [['senderNumber' => ['x']]]],
+            [$profiles, [['profileKey' => ['x']]]],
+            [$profiles, [['categoryCodes' => '001']]],
+            [$templates, ['content' => ['error' => ['code' => 'X']]]],
+            [$templates, ['content' => [['templateCode' => ['x']]]]],
+            [$templates, ['content' => [], 'page' => 'text']],
+            [$templates, ['content' => [], 'page' => ['totalElements' => ['x']]]],
+            [$template, ['template' => []]],
+            [$template, ['template' => ['templateCode' => 'T1'], 'detail' => 'text']],
+            [$categories, ['categories' => ['error' => ['code' => 'X']]]],
+            [$image, ['templateImageUrl' => '']],
+            [$image, ['templateImageUrl' => ['x']]],
+        );
+
+        foreach ($cases as $index => [$call, $body]) {
+            $status = $call === $image ? 201 : 200;
+            $this->fake([$this->reply($status, $body)]);
+
+            try {
+                $call();
+                $caught = null;
+            } catch (\Throwable $caught) {
+            }
+
+            $this->assertInstanceOf(UnexpectedResponseException::class, $caught, "{$index}: " . json_encode($body));
+            $this->assertSame($status, $caught->getStatusCode());
+        }
+    }
+
+    public function test_empty_lists_are_valid(): void
+    {
+        $this->fake([
+            $this->reply(200, []),
+            $this->reply(200, []),
+            $this->reply(200, ['content' => [], 'page' => ['totalElements' => 0]]),
+            $this->reply(200, []),
+            $this->reply(200, ['categories' => []]),
+        ]);
+
+        $this->assertSame([], Hackle::sms()->senders());
+        $this->assertSame([], Hackle::alimTalk()->senderProfiles());
+        $this->assertCount(0, Hackle::alimTalk()->templates());
+        $this->assertSame([], Hackle::alimTalk()->reviewHistories('T1'));
+        $this->assertSame([], Hackle::alimTalk()->templateCategories());
     }
 
     public function test_missing_or_unsafe_configuration_is_rejected_when_sending(): void

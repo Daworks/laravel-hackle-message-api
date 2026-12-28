@@ -28,12 +28,15 @@ class TemplateList extends Response implements Countable, IteratorAggregate
     {
         parent::__construct($payload);
 
-        $this->templates = Template::collect((array) $this->get('content', []));
-        $this->page = (int) $this->get('page.number', 0);
-        $this->size = (int) $this->get('page.size', 0);
-        $this->total = (int) $this->get('page.totalElements', 0);
-        $this->totalPages = (int) $this->get('page.totalPages', 0);
-        $this->hasNext = (bool) $this->get('page.hasNext', false);
+        $this->templates = Template::collect($this->get('content'));
+
+        $page = new Response($this->array('page'));
+
+        $this->page = (int) $page->scalar('number');
+        $this->size = (int) $page->scalar('size');
+        $this->total = (int) $page->scalar('totalElements');
+        $this->totalPages = (int) $page->scalar('totalPages');
+        $this->hasNext = (bool) $page->scalar('hasNext');
     }
 
     /** @return \Daworks\HackleMessage\Responses\Template[] */

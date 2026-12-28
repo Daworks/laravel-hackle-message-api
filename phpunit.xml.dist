@@ -4,6 +4,10 @@
          failOnRisky="true"
          failOnWarning="true"
 >
+    <php>
+        <!-- 켜져 있으면 스택 트레이스에 인자가 남지 않아 노출 검사가 의미를 잃는다. -->
+        <ini name="zend.exception_ignore_args" value="0"/>
+    </php>
     <testsuites>
         <testsuite name="Laravel Hackle Message API">
             <directory suffix="Test.php">./tests</directory>

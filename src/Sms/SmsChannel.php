@@ -5,6 +5,7 @@ namespace Daworks\HackleMessage\Sms;
 use Daworks\HackleMessage\IdempotencyKey;
 use Daworks\HackleMessage\Responses\SendResponse;
 use Illuminate\Notifications\Notification;
+use SensitiveParameter;
 
 class SmsChannel
 {
@@ -19,8 +20,10 @@ class SmsChannel
      *
      * @throws \Daworks\HackleMessage\Exceptions\HackleException
      */
-    public function send(mixed $notifiable, Notification $notification): SendResponse
-    {
+    public function send(
+        #[SensitiveParameter] mixed $notifiable,
+        #[SensitiveParameter] Notification $notification
+    ): SendResponse {
         /** @var \Daworks\HackleMessage\Sms\SmsMessage $message */
         $message = $notification->{'toSms'}($notifiable);
 

@@ -12,6 +12,8 @@ use Exception;
  */
 class HackleException extends Exception
 {
+    private bool $possiblyAccepted = false;
+
     /** 핵클 오류 코드(예: A304). 핵클이 응답한 오류가 아니면 null. */
     public function getErrorCode(): ?string
     {
@@ -27,10 +29,19 @@ class HackleException extends Exception
     /**
      * 핵클이 요청을 이미 접수했을 가능성이 있는지 여부.
      *
-     * 참이면 다시 보냈을 때 중복 발송될 수 있다.
+     * 참이면 다시 보냈을 때 중복 발송될 수 있다. 자동 재시도 중 한 번이라도 응답을
+     * 받지 못했다면 마지막 시도가 거절되었어도 참이다.
      */
     public function mayHaveBeenAccepted(): bool
     {
-        return false;
+        return $this->possiblyAccepted;
+    }
+
+    /** @internal */
+    public function markAsPossiblyAccepted(): static
+    {
+        $this->possiblyAccepted = true;
+
+        return $this;
     }
 }

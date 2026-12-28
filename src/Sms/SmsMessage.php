@@ -27,7 +27,7 @@ class SmsMessage extends Message
 
     public function __construct()
     {
-        $this->from = self::normalizeNumber(config('hackle-message.sms_from'));
+        $this->from = self::normalizeNumber(self::config('sms_from'));
     }
 
     /** 문자 종류를 지정한다. (SMS / LMS / MMS) */
@@ -112,7 +112,7 @@ class SmsMessage extends Message
      *
      * @param  callable(string, string): string  $uploader
      */
-    public function uploadFiles(callable $uploader): void
+    public function uploadFiles(#[SensitiveParameter] callable $uploader): void
     {
         while ($this->files !== []) {
             $this->fileKeys[] = $uploader($this->files[0]['name'], $this->files[0]['contents']);
@@ -129,6 +129,7 @@ class SmsMessage extends Message
     public function validate(): void
     {
         self::assertFilled($this->to, '수신번호가');
+        $this->validateIdempotencyKey();
         $this->validateContent();
     }
 

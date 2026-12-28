@@ -66,8 +66,15 @@ class NotificationTest extends TestCase
 
     public function test_a_queued_job_keeps_the_same_key_when_it_runs_again(): void
     {
+        foreach ([SmsChannel::class, AlimTalkChannel::class] as $channel) {
+            $this->assertKeyIsKeptWhenQueuedJobRunsAgain($channel);
+        }
+    }
+
+    private function assertKeyIsKeptWhenQueuedJobRunsAgain(string $channel): void
+    {
         Queue::fake();
-        $this->notifiable()->notify(new QueuedOrderNotification);
+        $this->notifiable()->notify(new QueuedOrderNotification($channel));
 
         $job = null;
         Queue::assertPushed(SendQueuedNotifications::class, function ($pushed) use (&$job) {
@@ -143,8 +150,12 @@ class QueuedOrderNotification extends OrderNotification implements ShouldQueue
 {
     use Queueable;
 
+    public function __construct(private string $channel)
+    {
+    }
+
     public function via($notifiable): array
     {
-        return [SmsChannel::class];
+        return [$this->channel];
     }
 }

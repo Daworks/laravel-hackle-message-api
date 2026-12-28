@@ -84,6 +84,6 @@ class ApiException extends HackleException
     public function mayHaveBeenAccepted(): bool
     {
         // A501(단가 미설정)은 503 이지만 접수 전에 거절된 요청이다.
-        return $this->statusCode >= 500 && $this->errorCode !== 'A501';
+        return parent::mayHaveBeenAccepted() || ($this->statusCode >= 500 && $this->errorCode !== 'A501');
     }
 }

@@ -5,6 +5,7 @@ namespace Daworks\HackleMessage\AlimTalk;
 use Daworks\HackleMessage\IdempotencyKey;
 use Daworks\HackleMessage\Responses\SendResponse;
 use Illuminate\Notifications\Notification;
+use SensitiveParameter;
 
 class AlimTalkChannel
 {
@@ -19,8 +20,10 @@ class AlimTalkChannel
      *
      * @throws \Daworks\HackleMessage\Exceptions\HackleException
      */
-    public function send(mixed $notifiable, Notification $notification): SendResponse
-    {
+    public function send(
+        #[SensitiveParameter] mixed $notifiable,
+        #[SensitiveParameter] Notification $notification
+    ): SendResponse {
         /** @var \Daworks\HackleMessage\AlimTalk\AlimTalkMessage $message */
         $message = $notification->{'toAlimTalk'}($notifiable);
 

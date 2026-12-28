@@ -24,7 +24,7 @@ class Sms
      *
      * @throws \Daworks\HackleMessage\Exceptions\HackleException
      */
-    public function send(SmsMessage $message): SendResponse
+    public function send(#[SensitiveParameter] SmsMessage $message): SendResponse
     {
         $message->validate();
         $message->uploadFiles($this->uploadFile(...));

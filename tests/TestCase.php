@@ -21,6 +21,8 @@ abstract class TestCase extends BaseTestCase
 
     protected const FROM = '0200000000';
 
+    protected const CONTENT = '가짜 문구입니다.';
+
     /** @var array 실제로 전송된 요청 기록 */
     protected array $history = [];
 
@@ -102,10 +104,23 @@ abstract class TestCase extends BaseTestCase
     {
         $this->assertNull($e->getPrevious());
 
-        foreach ([(string) $e, print_r($e->getTrace()[0]['args'] ?? [], true)] as $text) {
-            foreach ([self::API_KEY, self::TO, '010-0000-0001', self::FROM] as $secret) {
-                $this->assertStringNotContainsString($secret, $text);
+        $this->assertHidden((string) $e);
+        $this->assertSame('0', ini_get('zend.exception_ignore_args'));
+
+        // 앱과 라라벨의 프레임에는 수신자 모델이 그대로 있으므로 이 패키지의 프레임만 확인한다.
+        foreach ($e->getTrace() as $frame) {
+            $class = $frame['class'] ?? '';
+
+            if (str_starts_with($class, 'Daworks\\HackleMessage\\') && ! str_starts_with($class, __NAMESPACE__)) {
+                $this->assertHidden(print_r($frame['args'] ?? [], true));
             }
+        }
+    }
+
+    protected function assertHidden(string $text): void
+    {
+        foreach ([self::API_KEY, self::TO, '010-0000-0001', self::FROM, self::CONTENT] as $secret) {
+            $this->assertStringNotContainsString($secret, $text);
         }
     }
 }

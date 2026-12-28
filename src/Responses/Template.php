@@ -25,12 +25,12 @@ class Template extends Response
     {
         parent::__construct($payload);
 
-        $this->templateCode = $this->get('templateCode');
-        $this->templateName = $this->get('templateName');
-        $this->profileKey = $this->get('profileKey');
-        $this->status = $this->get('status');
-        $this->reviewStatus = $this->get('reviewStatus');
-        $this->categoryCode = $this->get('categoryCode');
+        $this->templateCode = $this->scalar('templateCode');
+        $this->templateName = $this->scalar('templateName');
+        $this->profileKey = $this->scalar('profileKey');
+        $this->status = $this->scalar('status');
+        $this->reviewStatus = $this->scalar('reviewStatus');
+        $this->categoryCode = $this->scalar('categoryCode');
         $this->detail = new Response($detail);
     }
 

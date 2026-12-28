@@ -29,7 +29,7 @@ class AlimTalkMessage extends Message
     /** @param  string|null  $profileKey  카카오 발신 프로필 키. 생략하면 설정값을 사용한다. */
     public function __construct(?string $profileKey = null)
     {
-        $this->profileKey = $profileKey ?: config('hackle-message.profile_key');
+        $this->profileKey = $profileKey ?: self::config('profile_key');
     }
 
     public function profileKey(string $profileKey): static
@@ -110,7 +110,7 @@ class AlimTalkMessage extends Message
     }
 
     /** 알림톡 발송이 실패했을 때 보낼 문자를 지정한다. */
-    public function fallback(SmsMessage $fallback): static
+    public function fallback(#[SensitiveParameter] SmsMessage $fallback): static
     {
         $this->fallback = $fallback;
 
@@ -134,6 +134,7 @@ class AlimTalkMessage extends Message
         self::assertFilled($this->profileKey, '발신 프로필 키가');
         self::assertFilled($this->templateCode, '템플릿 코드가');
         self::assertFilled($this->to, '수신번호가');
+        $this->validateIdempotencyKey();
 
         if ($this->isTemplateSend()) {
             if ($this->extras !== []) {

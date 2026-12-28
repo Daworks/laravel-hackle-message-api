@@ -179,7 +179,7 @@ Hackle::alimTalk()->templates(['reviewStatus' => 'APPROVED']);  // 템플릿 목
 Hackle::alimTalk()->template('order_complete');                 // 템플릿 상세
 Hackle::alimTalk()->reviewHistories('order_complete');          // 템플릿 검수 이력
 Hackle::alimTalk()->templateCategories();                       // 템플릿 카테고리 목록
-Hackle::alimTalk()->uploadImage('photo.jpg', $contents);        // 알림톡 이미지 주소
+Hackle::alimTalk()->uploadImage('photo.jpg', $contents)->url;   // 알림톡 이미지 주소
 ```
 
 ### 메시지 메서드
@@ -228,7 +228,8 @@ public function handle(NotificationSent $event): void
 | 그 밖의 오류 | 재시도하지 않음 | 재시도하지 않음 | 재시도하지 않음 |
 
 응답을 받지 못해 재시도했을 때 핵클이 중복 요청(`A301`)이라고 답하면, 첫 요청이 접수된 것으로 처리합니다.
-이때 `messageKey`는 `null`이고 `wasAlreadyAccepted()`는 `true`입니다.
+이때 `messageKey`는 `null`이고 `wasAlreadyAccepted()`는 `true`입니다. 재시도가 다른 오류로 끝나면 그 예외를 던지되,
+첫 요청이 접수되었을 수 있으므로 `mayHaveBeenAccepted()`는 `true`입니다.
 
 큐가 작업을 다시 실행했을 때 첫 요청이 이미 접수되어 있으면 `DuplicateRequestException`이 발생합니다. 이 경우
 메시지가 이미 발송되었을 수 있어도 작업은 실패로 기록됩니다.
@@ -260,10 +261,11 @@ try {
 | `RateLimitException` | 요청 한도를 넘었습니다. `getRetryAfter()`로 대기 시간을 확인합니다. |
 | `DuplicateRequestException` | 10분 안에 같은 멱등키로 이미 요청했습니다. |
 | `NoResponseException` | 연결 오류나 타임아웃으로 응답을 받지 못했습니다. |
-| `UnexpectedResponseException` | 응답을 해석할 수 없습니다. |
+| `UnexpectedResponseException` | 성공 상태 코드를 받았지만 응답 형식이 문서와 다릅니다. |
 
 오류 코드의 뜻은 [핵클 응답 코드](https://message-docs.hackle.io/api/start/response-code)에서 확인합니다.
-예외 메시지에는 API 키와 전화번호가 들어가지 않습니다.
+예외 메시지와 이 패키지의 스택 트레이스 인자에는 API 키와 전화번호가 들어가지 않습니다. 앱과 라라벨의 스택
+트레이스 인자는 가리지 않습니다.
 
 ## laravel-sens에서 이전
 

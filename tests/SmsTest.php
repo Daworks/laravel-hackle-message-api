@@ -97,7 +97,7 @@ class SmsTest extends TestCase
         $this->fake([$this->reply(201, ['fileKey' => 'key-2']), $this->accepted()]);
 
         Hackle::sms()->send(
-            (new SmsMessage)->type('MMS')->to(self::TO)->content('본문')->fileKey('key-1')
+            (new SmsMessage)->type('MMS')->to(self::TO)->content(self::CONTENT)->fileKey('key-1')
                 ->file('photo.jpg', UploadedFile::fake()->createWithContent('a.jpg', 'image-bytes'))
         );
 
@@ -116,9 +116,9 @@ class SmsTest extends TestCase
     {
         $this->fake([]);
 
-        $base = fn () => (new SmsMessage)->to(self::TO)->content('본문');
+        $base = fn () => (new SmsMessage)->to(self::TO)->content(self::CONTENT);
         $messages = [
-            (new SmsMessage)->content('본문'),
+            (new SmsMessage)->content(self::CONTENT),
             (new SmsMessage)->to(self::TO),
             (new SmsMessage)->to(self::TO)->content('  '),
             $base()->from(''),
@@ -144,6 +144,49 @@ class SmsTest extends TestCase
         $this->catchException(fn () => (new SmsMessage)->contentType('ETC'));
         $this->catchException(fn () => (new SmsMessage)->file('a.jpg', '/no/such/file.jpg'));
         $this->assertSame([], $this->history);
+    }
+
+    public function test_an_invalid_key_is_rejected_before_uploading(): void
+    {
+        foreach (['한글키', str_repeat('a', 65), "key\n", ''] as $key) {
+            $this->fake([$this->reply(201, ['fileKey' => 'key-1']), $this->accepted()]);
+
+            $this->assertInstanceOf(InvalidMessageException::class, $this->catchException(
+                fn () => Hackle::sms()->send(
+                    (new SmsMessage)->type('MMS')->to(self::TO)->content(self::CONTENT)->file('a.jpg', __FILE__)
+                        ->idempotencyKey($key)
+                )
+            ));
+            $this->assertSame([], $this->history);
+        }
+    }
+
+    public function test_a_failed_upload_stops_the_send_and_finished_uploads_are_reused(): void
+    {
+        $message = (new SmsMessage)->type('MMS')->to(self::TO)->content(self::CONTENT)
+            ->file('a.jpg', __FILE__)->file('b.jpg', __FILE__);
+
+        $this->fake([$this->reply(201, ['fileKey' => 'key-1']), $this->reply(400, ['code' => 'A322'])]);
+        $this->assertSame('A322', $this->catchException(fn () => Hackle::sms()->send($message))->getErrorCode());
+        $this->assertCount(2, $this->history);
+
+        $this->fake([$this->reply(201, ['fileKey' => 'key-2']), $this->accepted()]);
+        Hackle::sms()->send($message);
+        $this->assertSame(['key-1', 'key-2'], $this->sentBody(1)['attachFileKeys']);
+    }
+
+    public function test_a_dumped_message_hides_its_contents(): void
+    {
+        $message = (new SmsMessage)->type('MMS')->to(self::TO)->subject(self::CONTENT)->content(self::CONTENT)
+            ->file('a.jpg', __FILE__);
+
+        ob_start();
+        var_dump($message);
+        $dumped = ob_get_clean() . print_r($message, true);
+
+        $this->assertHidden($dumped);
+        $this->assertStringNotContainsString('<?php', $dumped);
+        $this->assertStringContainsString('MMS', $dumped);
     }
 
     public function test_a_message_has_only_one_recipient(): void
@@ -175,7 +218,7 @@ class SmsTest extends TestCase
     {
         $this->fake([$this->reply(200, [])]);
         $e = $this->catchException(
-            fn () => Hackle::sms()->send((new SmsMessage)->to(self::TO)->content('본문'))
+            fn () => Hackle::sms()->send((new SmsMessage)->to(self::TO)->content(self::CONTENT))
         );
         $this->assertInstanceOf(UnexpectedResponseException::class, $e);
         $this->assertTrue($e->mayHaveBeenAccepted());

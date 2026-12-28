@@ -16,7 +16,7 @@ class AlimTalkTest extends TestCase
         $button = ['type' => 'WL', 'name' => '배송 조회', 'linkMo' => 'https://example.com'];
 
         Hackle::alimTalk()->send(
-            (new AlimTalkMessage)->templateCode('T1')->to('010-0000-0001')->content('본문')
+            (new AlimTalkMessage)->templateCode('T1')->to('010-0000-0001')->content(self::CONTENT)
                 ->title('강조')->header('헤더')->item(['list' => []])->highlight(['title' => '하이라이트'])
                 ->representLink(['linkMo' => 'https://example.com'])
                 ->addButton($button)->addQuickReply($button)->groupKey('group-1')
@@ -28,7 +28,7 @@ class AlimTalkTest extends TestCase
             'recipient' => self::TO,
             'content' => [
                 'templateCode' => 'T1',
-                'message' => '본문',
+                'message' => self::CONTENT,
                 'templateTitle' => '강조',
                 'templateHeader' => '헤더',
                 'templateItem' => ['list' => []],
@@ -65,7 +65,7 @@ class AlimTalkTest extends TestCase
 
         $this->fake([$this->accepted('a', 201), $this->accepted('b', 201)]);
 
-        $this->assertTrue(Hackle::alimTalk()->send($message()->content('본문'))->isReserved());
+        $this->assertTrue(Hackle::alimTalk()->send($message()->content(self::CONTENT))->isReserved());
         $this->assertTrue(Hackle::alimTalk()->send($message())->isReserved());
 
         $this->assertSame('/v1/reservations/kakao/alimtalk', $this->sent(0)->getUri()->getPath());
@@ -78,7 +78,7 @@ class AlimTalkTest extends TestCase
         $this->fake([$this->reply(201, ['fileKey' => 'key-1']), $this->accepted()]);
 
         Hackle::alimTalk()->send(
-            (new AlimTalkMessage)->templateCode('T1')->to(self::TO)->content('본문')->fallback(
+            (new AlimTalkMessage)->templateCode('T1')->to(self::TO)->content(self::CONTENT)->fallback(
                 (new SmsMessage)->type('MMS')->subject('제목')->content('대체 본문')->file('a.jpg', __FILE__)
             )
         );
@@ -101,13 +101,16 @@ class AlimTalkTest extends TestCase
             (new AlimTalkMessage)->templateCode('T1'),
             $base()->profileKey(''),
             $base()->content(''),
-            $base()->content('본문')->parameters(['이름' => '값']),
+            $base()->content(self::CONTENT)->parameters(['이름' => '값']),
             $base()->addButton(['type' => 'WL', 'name' => '버튼']),
             $base()->fallback($sms()->content('')),
             $base()->fallback($sms()->type('LMS')),
             $base()->fallback($sms()->to(self::TO)),
             $base()->fallback($sms()->contentType('AD')),
             $base()->fallback($sms()->setReserved('2026-12-31 14:20')),
+            $base()->fallback($sms()->deferAtNight()),
+            $base()->fallback($sms()->groupKey('group-1')),
+            $base()->fallback($sms()->idempotencyKey('order-1')),
         ];
 
         foreach ($messages as $index => $message) {
@@ -119,6 +122,28 @@ class AlimTalkTest extends TestCase
         }
 
         $this->assertSame([], $this->history);
+    }
+
+    public function test_an_invalid_key_is_rejected_before_uploading_the_fallback_file(): void
+    {
+        $this->fake([$this->reply(201, ['fileKey' => 'key-1']), $this->accepted()]);
+
+        $this->assertInstanceOf(InvalidMessageException::class, $this->catchException(
+            fn () => Hackle::alimTalk()->send(
+                (new AlimTalkMessage)->templateCode('T1')->to(self::TO)->idempotencyKey('한글키')
+                    ->fallback((new SmsMessage)->type('MMS')->content(self::CONTENT)->file('a.jpg', __FILE__))
+            )
+        ));
+        $this->assertSame([], $this->history);
+    }
+
+    public function test_a_dumped_message_hides_its_contents(): void
+    {
+        $this->assertHidden(print_r(
+            (new AlimTalkMessage)->templateCode('T1')->to(self::TO)->content(self::CONTENT)
+                ->title(self::CONTENT)->fallback((new SmsMessage)->content(self::CONTENT)),
+            true
+        ));
     }
 
     public function test_it_uploads_an_image(): void

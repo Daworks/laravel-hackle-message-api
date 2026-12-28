@@ -7,6 +7,7 @@ use DateTimeInterface;
 use DateTimeZone;
 use Daworks\HackleMessage\Exceptions\InvalidMessageException;
 use Exception;
+use Illuminate\Container\Container;
 use SensitiveParameter;
 
 /** 문자와 알림톡 메시지가 함께 쓰는 값. 메시지 하나에 수신자는 한 명이다. */
@@ -102,6 +103,37 @@ abstract class Message
     public function isReserved(): bool
     {
         return $this->scheduledAt !== null;
+    }
+
+    /** var_dump() 나 print_r() 에 수신번호와 본문이 드러나지 않게, 아래 값만 그대로 보여 준다. */
+    public function __debugInfo(): array
+    {
+        $visible = ['type', 'contentType', 'deferAtNight', 'scheduledAt', 'templateCode'];
+        $info = get_object_vars($this);
+
+        foreach ($info as $name => $value) {
+            if (! in_array($name, $visible, true) && ! $value instanceof self && ! empty($value)) {
+                $info[$name] = '[가림]';
+            }
+        }
+
+        return $info;
+    }
+
+    /** 라라벨을 부팅하지 않은 단위 테스트에서도 메시지를 만들 수 있게, 설정이 없으면 null 을 돌려준다. */
+    protected static function config(string $key): mixed
+    {
+        $container = Container::getInstance();
+
+        return $container->bound('config') ? $container->make('config')->get("hackle-message.{$key}") : null;
+    }
+
+    /** @throws \Daworks\HackleMessage\Exceptions\InvalidMessageException */
+    protected function validateIdempotencyKey(): void
+    {
+        if ($this->idempotencyKey !== null) {
+            IdempotencyKey::assertValid($this->idempotencyKey);
+        }
     }
 
     protected static function normalizeNumber(#[SensitiveParameter] ?string $number): string
