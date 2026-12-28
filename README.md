@@ -230,6 +230,9 @@ public function handle(NotificationSent $event): void
 응답을 받지 못해 재시도했을 때 핵클이 중복 요청(`A301`)이라고 답하면, 첫 요청이 접수된 것으로 처리합니다.
 이때 `messageKey`는 `null`이고 `wasAlreadyAccepted()`는 `true`입니다.
 
+큐가 작업을 다시 실행했을 때 첫 요청이 이미 접수되어 있으면 `DuplicateRequestException`이 발생합니다. 이 경우
+메시지가 이미 발송되었을 수 있어도 작업은 실패로 기록됩니다.
+
 > 멱등키는 10분이 지나면 효력이 없습니다. 실패한 큐 작업을 나중에 다시 실행하기 전에는 핵클 대시보드에서
 > 발송 여부를 먼저 확인합니다.
 
