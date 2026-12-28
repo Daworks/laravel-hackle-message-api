@@ -11,7 +11,10 @@ use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use Orchestra\Testbench\TestCase as BaseTestCase;
+use Psr\Http\Message\MessageInterface;
 use Psr\Http\Message\RequestInterface;
+use Symfony\Component\VarDumper\Cloner\VarCloner;
+use Symfony\Component\VarDumper\Dumper\CliDumper;
 
 abstract class TestCase extends BaseTestCase
 {
@@ -113,8 +116,19 @@ abstract class TestCase extends BaseTestCase
 
             if (str_starts_with($class, 'Daworks\\HackleMessage\\') && ! str_starts_with($class, __NAMESPACE__)) {
                 $this->assertHidden(print_r($frame['args'] ?? [], true));
+
+                foreach ($frame['args'] ?? [] as $argument) {
+                    // print_r() 는 스트림의 내용을 보여 주지 않으므로 객체 자체가 없는지 확인한다.
+                    $this->assertNotInstanceOf(MessageInterface::class, $argument);
+                }
             }
         }
+    }
+
+    /** 라라벨의 dump() 와 dd() 가 출력하는 내용. */
+    protected function dumped(mixed $value): string
+    {
+        return (new CliDumper)->dump((new VarCloner)->cloneVar($value), true);
     }
 
     protected function assertHidden(string $text): void

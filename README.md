@@ -225,7 +225,8 @@ public function handle(NotificationSent $event): void
 
 ### 웹훅 설정
 
-`.env`에 값을 추가합니다. 비밀값은 추측하기 어려운 긴 임의 문자열로 정합니다.
+`.env`에 값을 추가합니다. 비밀값은 추측하기 어려운 긴 임의 문자열로 정합니다. `true`나 `null`처럼 라라벨이 문자열이
+아닌 값으로 바꾸는 단어를 넣으면 모든 웹훅을 거부합니다.
 
 ```dotenv
 HACKLE_MESSAGE_WEBHOOK_ENABLED=true
@@ -247,10 +248,11 @@ HACKLE_MESSAGE_WEBHOOK_SECRET=your-random-secret
 | `HACKLE_MESSAGE_WEBHOOK_PATH` | `hackle/webhook` | 수신 경로입니다. |
 | `HACKLE_MESSAGE_WEBHOOK_VERIFY_IP` | `false` | 핵클의 발신 IP에서 온 요청만 받을지 정합니다. |
 
-미들웨어(`webhook.middleware`)와 허용 IP 목록(`webhook.allowed_ips`)은 설정 파일에서 바꿉니다. 0.1.0에서 설정
-파일을 배포했다면 `webhook` 항목을 직접 추가합니다. 미들웨어에 `web`을 넣으면 CSRF 검사 때문에 웹훅이 거부됩니다.
+미들웨어(`webhook.middleware`)와 허용 IP 목록(`webhook.allowed_ips`)은 설정 파일에서 바꿉니다. 0.1.0에서 배포한
+설정 파일에는 `webhook` 항목이 없으므로, 바꿀 값만 `'webhook' => ['middleware' => [...]]`처럼 추가합니다. 적지 않은
+값은 패키지의 기본값을 사용합니다. 미들웨어에 `web`을 넣으면 CSRF 검사 때문에 웹훅이 거부됩니다.
 
-`php artisan route:cache`를 사용한다면 웹훅을 켜거나 경로, 미들웨어를 바꾼 뒤 캐시를 다시 만듭니다.
+`php artisan route:cache`를 사용한다면 웹훅을 켜거나 끄고, 경로나 미들웨어를 바꾼 뒤 캐시를 다시 만듭니다.
 
 ### 인증
 
@@ -279,16 +281,15 @@ class SaveDeliveryReport implements ShouldQueue
         $report = $event->report;
         $last = $report->fallback ?? $report->primary;
 
-        MessageResult::updateOrCreate(
-            ['message_key' => $report->messageKey],
-            [
-                'success' => $report->success,
-                'channel' => $last?->messageType,
-                'result_code' => $last?->resultCode,
-                'result_message' => $last?->resultMessage,
-                'delivered_at' => $last?->deliveryAt,
-            ]
-        );
+        // message_key 열에 고유 인덱스가 있어야 합니다.
+        MessageResult::upsert([
+            'message_key' => $report->messageKey,
+            'success' => $report->success,
+            'channel' => $last?->messageType,
+            'result_code' => $last?->resultCode,
+            'result_message' => $last?->resultMessage,
+            'delivered_at' => $last?->deliveryAt?->setTimezone(config('app.timezone')),
+        ], ['message_key']);
     }
 }
 ```
@@ -302,7 +303,8 @@ class SaveDeliveryReport implements ShouldQueue
 | `primary`, `fallback` | 주 채널과 대체 채널의 결과입니다. 대체 발송을 하지 않았으면 `fallback`은 `null`입니다. |
 
 `primary`와 `fallback`에서는 `channelType`, `messageType`, `success`, `resultCode`, `resultMessage`, `carrier`,
-`deliveryAt`, `receivedAt`을 읽습니다. 시각은 모두 한국 시간의 `CarbonImmutable`입니다. 결과 코드의 뜻은
+`deliveryAt`, `receivedAt`을 읽습니다. 시각은 모두 한국 시간의 `CarbonImmutable`이므로, 저장할 때는 예시처럼 앱의
+시간대로 바꿉니다. 결과 코드의 뜻은
 [핵클 응답 코드](https://message-docs.hackle.io/api/start/response-code#webhook-result-code)에서 확인합니다.
 
 핵클은 값이 없는 필드를 보내지 않으므로 `messageKey`를 뺀 모든 값은 `null`일 수 있습니다. 형식이 문서와 다른 값도
@@ -337,8 +339,9 @@ class SaveDeliveryReport implements ShouldQueue
 - **패키지가 보장하는 것**: 인증을 통과하고 읽을 수 있는 웹훅은 받을 때마다 이벤트를 발생시키고, 동기 리스너가 모두
   끝나거나 큐에 들어간 뒤에만 200을 응답합니다.
 - **앱이 해야 할 것**: 같은 `messageKey`를 여러 번 처리해도 결과가 같게 만듭니다. `messageKey` 열에 고유 인덱스를
-  두고 위 예시처럼 `updateOrCreate()`로 저장합니다. 고객 안내나 재발송처럼 한 번만 해야 하는 작업은 이미 처리했는지
-  앱에서 기록하고 확인합니다.
+  두고 위 예시처럼 `upsert()`로 저장합니다. `updateOrCreate()`는 라라벨 버전에 따라 같은 결과가 동시에 오면 고유
+  인덱스 오류가 날 수 있습니다. 고객 안내나 재발송처럼 한 번만 해야 하는 작업은 이미 처리했는지 앱에서 기록하고
+  확인합니다.
 
 발송 응답을 저장하기 전에 웹훅이 먼저 도착할 수도 있으므로, 저장된 `messageKey`가 없어도 결과를 버리지 않습니다.
 `messageKey`를 받지 못한 발송(`wasAlreadyAccepted()`)까지 찾으려면 발송할 때 고유한 `groupKey()`를 지정합니다.

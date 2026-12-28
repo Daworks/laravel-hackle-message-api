@@ -53,19 +53,29 @@ class WebhookController
             return 403;
         }
 
-        $secret = trim((string) ($config['secret'] ?? ''));
+        $secret = $config['secret'] ?? null;
 
-        // 비밀값이 비어 있으면 빈 헤더와 같다고 판정될 수 있으므로 비교하기 전에 거부한다.
-        if ($secret === '') {
+        // 문자열로 바꾸면 true 는 '1', 배열은 'Array' 가 되어 추측할 수 있는 비밀값이 된다.
+        // 빈 비밀값은 빈 헤더와 같다고 판정되므로, 둘 다 비교하기 전에 거부한다.
+        if (! is_string($secret) || trim($secret) === '') {
             return 403;
         }
 
-        return hash_equals($secret, trim((string) $request->header('Authorization'))) ? null : 401;
+        // 헤더가 여러 개면 어느 값을 믿어야 할지 알 수 없으므로 거부한다.
+        $values = $request->headers->all('Authorization');
+
+        if (count($values) !== 1 || ! is_string($values[0] ?? null)) {
+            return 401;
+        }
+
+        return hash_equals(trim($secret), trim($values[0])) ? null : 401;
     }
 
     private function isAllowedIp(?string $ip, #[SensitiveParameter] array $config): bool
     {
-        return $ip !== null && IpUtils::checkIp($ip, array_filter((array) ($config['allowed_ips'] ?? [])));
+        $allowed = array_filter((array) ($config['allowed_ips'] ?? []), 'is_string');
+
+        return $ip !== null && IpUtils::checkIp($ip, array_filter(array_map('trim', $allowed)));
     }
 
     /** 'false' 나 'off' 같은 문자열도 꺼짐으로 읽는다. */

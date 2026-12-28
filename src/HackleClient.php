@@ -243,7 +243,7 @@ class HackleClient
         return $retryServerError && $error->getErrorCode() === 'A900' ? self::RETRY_DELAY : null;
     }
 
-    private function toException(ResponseInterface $response): ApiException
+    private function toException(#[SensitiveParameter] ResponseInterface $response): ApiException
     {
         $status = $response->getStatusCode();
         $body = json_decode((string) $response->getBody(), true);
@@ -274,7 +274,7 @@ class HackleClient
         return preg_replace('/\+?\d(?:[\s.()-]*\d){7,}/', '[가림]', $text) ?? '';
     }
 
-    private function decode(ResponseInterface $response): array
+    private function decode(#[SensitiveParameter] ResponseInterface $response): array
     {
         $decoded = json_decode((string) $response->getBody(), true);
 

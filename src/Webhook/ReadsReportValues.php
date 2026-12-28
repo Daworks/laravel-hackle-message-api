@@ -34,15 +34,20 @@ trait ReadsReportValues
     {
         $value = $this->get($key);
 
-        // '내일' 처럼 날짜 형식이 아닌 문자열도 해석되지 않게 앞부분을 확인한다.
-        if (! is_string($value) || ! preg_match('/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/', $value)) {
+        // PHP 는 'tomorrow' 나 '+1 year' 같은 표현도 해석하므로 전체 형식을 확인한다.
+        $pattern = '/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/D';
+
+        if (! is_string($value) || ! preg_match($pattern, $value, $matches)) {
             return null;
         }
 
         try {
-            return (new CarbonImmutable($value, 'Asia/Seoul'))->setTimezone('Asia/Seoul');
+            $time = new CarbonImmutable($value, 'Asia/Seoul');
         } catch (Exception) {
             return null;
         }
+
+        // 2월 30일이나 24시처럼 없는 시각은 다른 시각으로 넘어가므로 되돌려 비교한다.
+        return $time->format('Y-m-d H:i') === "{$matches[1]} {$matches[2]}" ? $time->setTimezone('Asia/Seoul') : null;
     }
 }

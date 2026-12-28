@@ -182,7 +182,7 @@ class SmsTest extends TestCase
 
         ob_start();
         var_dump($message);
-        $dumped = ob_get_clean() . print_r($message, true);
+        $dumped = ob_get_clean() . print_r($message, true) . $this->dumped($message);
 
         $this->assertHidden($dumped);
         $this->assertStringNotContainsString('<?php', $dumped);

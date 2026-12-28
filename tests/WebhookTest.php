@@ -5,6 +5,7 @@ namespace Daworks\HackleMessage\Tests;
 use Daworks\HackleMessage\Events\DeliveryReportReceived;
 use Daworks\HackleMessage\Exceptions\InvalidWebhookException;
 use Daworks\HackleMessage\Webhook\DeliveryReport;
+use Daworks\HackleMessage\Webhook\WebhookController;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Http\Middleware\TrustProxies;
@@ -175,6 +176,47 @@ class WebhookTest extends TestCase
         $this->assertSame('2026-03-26T14:30:00+09:00', $utc->processedAt->toIso8601String());
     }
 
+    public function test_only_real_documented_times_are_read(): void
+    {
+        $times = [
+            '2026-03-26T14:30:00' => '2026-03-26 14:30:00',
+            '2026-03-26 14:30:00' => '2026-03-26 14:30:00',
+            '2026-03-26T14:30' => '2026-03-26 14:30:00',
+            '2026-03-26T14:30:05.123456789' => '2026-03-26 14:30:05',
+            '2026-03-26T14:30:00+09:00' => '2026-03-26 14:30:00',
+            '2026-03-26T20:30:00Z' => '2026-03-27 05:30:00',
+            '2028-02-29T00:00:00' => '2028-02-29 00:00:00',
+            '2026-02-29T00:00:00' => null,
+            '2026-02-30T14:30:00' => null,
+            '2026-13-01T14:30:00' => null,
+            '2026-03-26T24:00:00' => null,
+            '2026-03-26T14:60:00' => null,
+            '2026-03-26T14:30:60' => null,
+            '2026-03-26T14:30:00 +1 year' => null,
+            '2026-03-26T14:30:00 tomorrow' => null,
+            "2026-03-26T14:30:00\n" => null,
+            '2026-03-26' => null,
+            '' => null,
+        ];
+
+        foreach ($times as $sent => $expected) {
+            $report = new DeliveryReport($this->payload(['processedAt' => $sent]));
+
+            $this->assertSame($expected, $report->processedAt?->format('Y-m-d H:i:s'), $sent);
+            $this->assertSame($sent, $report['processedAt']);
+        }
+    }
+
+    public function test_a_message_key_of_zero_is_accepted(): void
+    {
+        $this->listen();
+
+        $this->receive('{"messageKey":"0"}')->assertStatus(200);
+        $this->receive('{"messageKey":0}')->assertStatus(200);
+
+        $this->assertSame(['0', '0'], array_map(fn ($report) => $report->messageKey, $this->reports));
+    }
+
     public function test_a_wrong_secret_is_rejected(): void
     {
         $this->listen();
@@ -193,15 +235,38 @@ class WebhookTest extends TestCase
     {
         $this->listen();
 
-        foreach ([null, '', '  '] as $secret) {
+        // .env 의 true, false, null, empty 는 문자열이 아닌 값이 된다.
+        $secrets = [null, '', '  ', "\t\n", true, false, 1, 0, 1.5, [], [self::SECRET], ['a' => 'b'], new \stdClass];
+
+        foreach ($secrets as $secret) {
             config(['hackle-message.webhook.secret' => $secret]);
 
-            foreach ([null, '', '  ', self::SECRET] as $authorization) {
+            foreach ([null, '', '  ', '0', '1', '1.5', 'true', 'Array', self::SECRET] as $authorization) {
                 $this->receive($this->payload(), $authorization)->assertStatus(403);
             }
         }
 
         $this->assertSame([], $this->reports);
+    }
+
+    public function test_repeated_authorization_headers_are_rejected(): void
+    {
+        $this->listen();
+        $controller = $this->app->make(WebhookController::class);
+
+        foreach ([
+            [[self::SECRET], 200],
+            [[self::SECRET, 'other'], 401],
+            [['other', self::SECRET], 401],
+            [[self::SECRET, self::SECRET], 401],
+        ] as [$values, $status]) {
+            $request = Request::create('/custom/hackle', 'POST', content: json_encode($this->payload()));
+            $request->headers->set('Authorization', $values);
+
+            $this->assertSame($status, $controller($request)->getStatusCode());
+        }
+
+        $this->assertCount(1, $this->reports);
     }
 
     public function test_the_ip_check_is_optional(): void
@@ -219,7 +284,10 @@ class WebhookTest extends TestCase
         $this->receive($this->payload())->assertStatus(200);
         $this->receive($this->payload(), self::SECRET, self::HACKLE_IP)->assertStatus(403);
 
-        foreach ([[], [''], null] as $ips) {
+        config(['hackle-message.webhook.allowed_ips' => [['203.0.113.1'], null, ' 203.0.113.1 ']]);
+        $this->receive($this->payload())->assertStatus(200);
+
+        foreach ([[], [''], [' '], [['203.0.113.1']], [true], null] as $ips) {
             config(['hackle-message.webhook.allowed_ips' => $ips]);
             $this->receive($this->payload())->assertStatus(403);
         }
@@ -249,7 +317,7 @@ class WebhookTest extends TestCase
     {
         $this->listen();
         $reported = $this->captureReported();
-        $bodies = ['', '{"messageKey": "비밀-키', '"text"', 'null', '[]', '{}', '{"messageKey": ""}', '{"messageKey": ["비밀-키"]}'];
+        $bodies = ['', '{"messageKey": "비밀-키', '"text"', 'null', '[]', '{}', '{"messageKey": ""}', '{"messageKey": "  "}', '{"messageKey": ["비밀-키"]}'];
 
         foreach ($bodies as $body) {
             $this->receive($body)->assertStatus(400);

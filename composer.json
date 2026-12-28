@@ -36,7 +36,10 @@
     "autoload": {
         "psr-4": {
             "Daworks\\HackleMessage\\": "src/"
-        }
+        },
+        "files": [
+            "src/hide-message-dumps.php"
+        ]
     },
     "autoload-dev": {
         "psr-4": {

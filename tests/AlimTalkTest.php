@@ -139,11 +139,15 @@ class AlimTalkTest extends TestCase
 
     public function test_a_dumped_message_hides_its_contents(): void
     {
-        $this->assertHidden(print_r(
-            (new AlimTalkMessage)->templateCode('T1')->to(self::TO)->content(self::CONTENT)
-                ->title(self::CONTENT)->fallback((new SmsMessage)->content(self::CONTENT)),
-            true
-        ));
+        $message = (new AlimTalkMessage)->templateCode('T1')->to(self::TO)->content(self::CONTENT)
+            ->title(self::CONTENT)->parameters(['이름' => self::CONTENT])
+            ->fallback((new SmsMessage)->type('LMS')->content(self::CONTENT));
+
+        foreach ([print_r($message, true), $this->dumped($message)] as $dumped) {
+            $this->assertHidden($dumped);
+            $this->assertStringContainsString('T1', $dumped);
+            $this->assertStringContainsString('LMS', $dumped);
+        }
     }
 
     public function test_it_uploads_an_image(): void

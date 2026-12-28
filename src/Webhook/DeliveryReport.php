@@ -34,8 +34,13 @@ class DeliveryReport extends Response
     {
         parent::__construct($payload);
 
-        $this->messageKey = $this->text('messageKey')
-            ?: throw new InvalidWebhookException('핵클 웹훅에 messageKey가 없습니다.');
+        $messageKey = $this->text('messageKey') ?? '';
+
+        if (trim($messageKey) === '') {
+            throw new InvalidWebhookException('핵클 웹훅에 messageKey가 없습니다.');
+        }
+
+        $this->messageKey = $messageKey;
         $this->groupKey = $this->text('groupKey');
         $this->success = $this->flag('success');
         $this->processedAt = $this->time('processedAt');

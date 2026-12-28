@@ -105,7 +105,7 @@ abstract class Message
         return $this->scheduledAt !== null;
     }
 
-    /** var_dump() 나 print_r() 에 수신번호와 본문이 드러나지 않게, 아래 값만 그대로 보여 준다. */
+    /** var_dump() 나 dump() 에 수신번호와 본문이 드러나지 않게, 아래 값만 그대로 보여 준다. */
     public function __debugInfo(): array
     {
         $visible = ['type', 'contentType', 'deferAtNight', 'scheduledAt', 'templateCode'];

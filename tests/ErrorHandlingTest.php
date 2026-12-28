@@ -16,8 +16,6 @@ use Daworks\HackleMessage\Sms\SmsMessage;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
-use Symfony\Component\VarDumper\Cloner\VarCloner;
-use Symfony\Component\VarDumper\Dumper\CliDumper;
 
 class ErrorHandlingTest extends TestCase
 {
@@ -105,10 +103,7 @@ class ErrorHandlingTest extends TestCase
 
         $this->assertStringNotContainsString(self::API_KEY, print_r($client, true));
         // dump() 와 dd() 는 __debugInfo() 가 있어도 원래 프로퍼티를 함께 보여 준다.
-        $this->assertStringNotContainsString(
-            self::API_KEY,
-            (new CliDumper)->dump((new VarCloner)->cloneVar($client), true)
-        );
+        $this->assertStringNotContainsString(self::API_KEY, $this->dumped($client));
     }
 
     public function test_no_response_is_retried_with_the_same_idempotency_key(): void
