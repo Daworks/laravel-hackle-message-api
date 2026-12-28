@@ -100,7 +100,7 @@ abstract class TestCase extends BaseTestCase
     }
 
     /** 예외를 기록하거나 덤프해도 API 키와 전화번호가 나오지 않는지 확인한다. */
-    protected function assertNoSecrets(HackleException $e): void
+    protected function assertNoSecrets(\Throwable $e): void
     {
         $this->assertNull($e->getPrevious());
 

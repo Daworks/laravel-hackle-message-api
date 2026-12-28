@@ -63,4 +63,31 @@ return [
     */
     'base_url' => env('HACKLE_MESSAGE_BASE_URL', 'https://message-api.hackle.io'),
 
+    /*
+    |--------------------------------------------------------------------------
+    | 발송 결과 웹훅
+    |--------------------------------------------------------------------------
+    |
+    | enabled: true이면 path에 웹훅 수신 경로를 등록합니다.
+    | secret: 핵클 대시보드의 웹훅 [인증 헤더]에 넣은 값입니다. 비어 있으면 모든 웹훅을 거부합니다.
+    | middleware: 수신 경로에 추가할 미들웨어입니다. 'web'은 CSRF 검사 때문에 쓸 수 없습니다.
+    | verify_ip: true이면 allowed_ips에서 온 요청만 받습니다. CIDR 표기도 쓸 수 있습니다.
+    |
+    */
+    'webhook' => [
+        'enabled' => env('HACKLE_MESSAGE_WEBHOOK_ENABLED', false),
+        'path' => env('HACKLE_MESSAGE_WEBHOOK_PATH', 'hackle/webhook'),
+        'secret' => env('HACKLE_MESSAGE_WEBHOOK_SECRET'),
+        'middleware' => [],
+        'verify_ip' => env('HACKLE_MESSAGE_WEBHOOK_VERIFY_IP', false),
+        'allowed_ips' => [
+            '13.125.84.13',
+            '52.79.64.225',
+            '43.202.212.91',
+            '43.203.35.198',
+            '13.209.118.136',
+            '3.37.108.4',
+        ],
+    ],
+
 ];

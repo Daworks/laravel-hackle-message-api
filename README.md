@@ -15,6 +15,7 @@
 - 멱등키를 이용한 중복 발송 방지와 자동 재시도
 - MMS 첨부 파일과 알림톡 이미지 업로드
 - 발신번호, 카카오 발신 프로필, 알림톡 템플릿 조회
+- 발송 결과 웹훅 수신(선택)
 
 ## 요구 사항
 
@@ -69,6 +70,8 @@ HACKLE_MESSAGE_PROFILE_KEY=your-kakao-profile-key
 | `HACKLE_MESSAGE_RETRY_TIMES` | `1` | 자동 재시도 횟수입니다. `0`이면 재시도하지 않습니다. |
 | `HACKLE_MESSAGE_RETRY_MAX_WAIT` | `5` | 요청 한도를 넘었을 때 기다릴 최대 시간(초)입니다. |
 | `HACKLE_MESSAGE_BASE_URL` | `https://message-api.hackle.io` | API 주소입니다. HTTPS만 사용할 수 있습니다. |
+
+웹훅 환경 변수는 [발송 결과 웹훅](#발송-결과-웹훅)에서 설명합니다.
 
 ## 사용 방법
 
@@ -198,8 +201,8 @@ Hackle::alimTalk()->uploadImage('photo.jpg', $contents)->url;   // 알림톡 이
 ## 발송 결과
 
 발송 응답은 요청이 접수되었다는 뜻입니다. 수신 성공 여부는 핵클이
-[웹훅 리포트](https://message-docs.hackle.io/result/api-results/webhook-report)로 전달하며, 이 패키지는 웹훅
-수신 기능을 제공하지 않습니다.
+[웹훅 리포트](https://message-docs.hackle.io/result/api-results/webhook-report)로 전달합니다. 이 패키지의
+[웹훅 수신 기능](#발송-결과-웹훅)을 켜거나 직접 만든 경로로 받습니다.
 
 웹훅과 연결할 `messageKey`는 `NotificationSent` 이벤트에서 확인합니다.
 
@@ -214,6 +217,131 @@ public function handle(NotificationSent $event): void
     }
 }
 ```
+
+## 발송 결과 웹훅
+
+핵클이 보내는 발송 결과를 받아 라라벨 이벤트로 전달합니다. 기본은 꺼져 있으며, 켜지 않으면 경로를 등록하지
+않습니다.
+
+### 웹훅 설정
+
+`.env`에 값을 추가합니다. 비밀값은 추측하기 어려운 긴 임의 문자열로 정합니다.
+
+```dotenv
+HACKLE_MESSAGE_WEBHOOK_ENABLED=true
+HACKLE_MESSAGE_WEBHOOK_SECRET=your-random-secret
+```
+
+핵클 대시보드의 [API 발송] 메뉴에서 웹훅을 등록합니다.
+
+- **웹훅 URL**: `https://example.com/hackle/webhook`
+- **인증 헤더**: `HACKLE_MESSAGE_WEBHOOK_SECRET`과 똑같은 값
+
+핵클에는 웹훅 주소를 워크스페이스마다 1개만 등록할 수 있습니다. 이미 다른 서버에서 결과를 받고 있다면 주소를
+바꾸는 순간 그 서버로는 결과가 가지 않습니다. 저장한 값은 최대 1분 뒤부터 적용됩니다.
+
+| 환경 변수 | 기본값 | 설명 |
+| --- | --- | --- |
+| `HACKLE_MESSAGE_WEBHOOK_ENABLED` | `false` | 웹훅 수신 여부입니다. |
+| `HACKLE_MESSAGE_WEBHOOK_SECRET` | | `Authorization` 헤더로 받을 값입니다. 비어 있으면 모든 웹훅을 거부합니다. |
+| `HACKLE_MESSAGE_WEBHOOK_PATH` | `hackle/webhook` | 수신 경로입니다. |
+| `HACKLE_MESSAGE_WEBHOOK_VERIFY_IP` | `false` | 핵클의 발신 IP에서 온 요청만 받을지 정합니다. |
+
+미들웨어(`webhook.middleware`)와 허용 IP 목록(`webhook.allowed_ips`)은 설정 파일에서 바꿉니다. 0.1.0에서 설정
+파일을 배포했다면 `webhook` 항목을 직접 추가합니다. 미들웨어에 `web`을 넣으면 CSRF 검사 때문에 웹훅이 거부됩니다.
+
+`php artisan route:cache`를 사용한다면 웹훅을 켜거나 경로, 미들웨어를 바꾼 뒤 캐시를 다시 만듭니다.
+
+### 인증
+
+핵클 웹훅에는 서명이 없습니다. 그래서 대시보드에 넣은 인증 헤더 값이 맞는지만 확인하며, 본문이 바뀌지 않았는지는
+확인할 수 없습니다. 비밀값이 새어 나가면 누구나 가짜 결과를 보낼 수 있으므로 API 키처럼 관리합니다.
+
+발신 IP 확인은 추가 보호 수단입니다. 허용 목록의 기본값은 핵클 문서에 있는 IP이며, 핵클이 IP를 바꾸면 목록도
+바꿔야 합니다. 로드 밸런서나 CDN 같은 프록시 뒤에 있다면 앱의
+[신뢰 프록시](https://laravel.com/docs/requests#configuring-trusted-proxies)를 먼저 설정합니다. 설정하지 않으면
+프록시의 IP로 판단해 웹훅이 모두 거부됩니다. 모든 프록시를 신뢰하도록 설정하면 IP를 속일 수 있으므로, 앱에 직접
+접속할 수 없는 환경에서만 그렇게 설정합니다.
+
+### 결과 처리
+
+`DeliveryReportReceived` 이벤트의 리스너를 만들고
+[이벤트에 등록](https://laravel.com/docs/events#registering-events-and-listeners)합니다.
+
+```php
+use Daworks\HackleMessage\Events\DeliveryReportReceived;
+use Illuminate\Contracts\Queue\ShouldQueue;
+
+class SaveDeliveryReport implements ShouldQueue
+{
+    public function handle(DeliveryReportReceived $event): void
+    {
+        $report = $event->report;
+        $last = $report->fallback ?? $report->primary;
+
+        MessageResult::updateOrCreate(
+            ['message_key' => $report->messageKey],
+            [
+                'success' => $report->success,
+                'channel' => $last?->messageType,
+                'result_code' => $last?->resultCode,
+                'result_message' => $last?->resultMessage,
+                'delivered_at' => $last?->deliveryAt,
+            ]
+        );
+    }
+}
+```
+
+| `$report`의 값 | 설명 |
+| --- | --- |
+| `messageKey` | 발송 응답의 `messageKey`와 같은 값입니다. 항상 있습니다. |
+| `groupKey` | 발송할 때 `groupKey()`로 지정한 값입니다. |
+| `success` | 전체 발송 성공 여부입니다. 대체 발송이 성공해도 `true`입니다. |
+| `processedAt` | 메시지 처리 시각입니다. |
+| `primary`, `fallback` | 주 채널과 대체 채널의 결과입니다. 대체 발송을 하지 않았으면 `fallback`은 `null`입니다. |
+
+`primary`와 `fallback`에서는 `channelType`, `messageType`, `success`, `resultCode`, `resultMessage`, `carrier`,
+`deliveryAt`, `receivedAt`을 읽습니다. 시각은 모두 한국 시간의 `CarbonImmutable`입니다. 결과 코드의 뜻은
+[핵클 응답 코드](https://message-docs.hackle.io/api/start/response-code#webhook-result-code)에서 확인합니다.
+
+핵클은 값이 없는 필드를 보내지 않으므로 `messageKey`를 뺀 모든 값은 `null`일 수 있습니다. 형식이 문서와 다른 값도
+`null`이 됩니다. `success`가 `null`이면 성공도 실패도 아니므로 `=== true`나 `=== false`로 비교합니다. `receivedAt`이
+`null`이면 발송은 되었지만 수신 확인을 받지 못한 상태입니다.
+
+채널과 메시지 유형은 문자열이므로 RCS처럼 이 패키지가 발송하지 않는 유형도 받을 수 있습니다. 이 표에 없는 필드는
+`$report->get('primary.isChannelFriend')`처럼 읽습니다.
+
+### 응답과 재전송
+
+핵클은 5초 안에 200, 201, 202 응답을 받지 못하면 최대 5회 다시 보냅니다.
+
+| 상황 | 응답 | 결과 |
+| --- | --- | --- |
+| 이벤트 전달 완료 | 200 | 다시 보내지 않습니다. |
+| 리스너에서 예외 발생 | 500 | 다시 보냅니다. 앞서 실행된 리스너도 다시 실행됩니다. |
+| 본문이 깨졌거나 `messageKey`가 없음 | 400 | 다시 보냅니다. 본문을 뺀 `InvalidWebhookException`을 기록합니다. |
+| 인증 헤더가 다름 | 401 | 다시 보냅니다. 이벤트가 발생하지 않습니다. |
+| 비밀값이 비어 있거나 허용하지 않은 IP | 403 | 다시 보냅니다. 이벤트가 발생하지 않습니다. |
+
+재전송이 모두 실패하면 그 결과는 다시 받을 수 없으며, 핵클 대시보드에서 확인합니다.
+
+저장이나 외부 요청처럼 시간이 걸리는 작업은 `ShouldQueue` 리스너에서 처리합니다. 큐에 넣은 뒤에는 200을 응답하므로
+리스너가 실패해도 핵클이 다시 보내지 않습니다. 이때는 큐의 재시도와 실패한 작업 기록으로 처리합니다.
+
+### 중복 처리
+
+같은 결과가 여러 번 올 수 있습니다. 이 패키지는 중복을 걸러 내지 않습니다. 중복이라고 판단해 버리면 처리에 실패한
+결과까지 사라질 수 있기 때문입니다.
+
+- **패키지가 보장하는 것**: 인증을 통과하고 읽을 수 있는 웹훅은 받을 때마다 이벤트를 발생시키고, 동기 리스너가 모두
+  끝나거나 큐에 들어간 뒤에만 200을 응답합니다.
+- **앱이 해야 할 것**: 같은 `messageKey`를 여러 번 처리해도 결과가 같게 만듭니다. `messageKey` 열에 고유 인덱스를
+  두고 위 예시처럼 `updateOrCreate()`로 저장합니다. 고객 안내나 재발송처럼 한 번만 해야 하는 작업은 이미 처리했는지
+  앱에서 기록하고 확인합니다.
+
+발송 응답을 저장하기 전에 웹훅이 먼저 도착할 수도 있으므로, 저장된 `messageKey`가 없어도 결과를 버리지 않습니다.
+`messageKey`를 받지 못한 발송(`wasAlreadyAccepted()`)까지 찾으려면 발송할 때 고유한 `groupKey()`를 지정합니다.
 
 ## 중복 발송 방지와 재시도
 
@@ -262,6 +390,7 @@ try {
 | `DuplicateRequestException` | 10분 안에 같은 멱등키로 이미 요청했습니다. |
 | `NoResponseException` | 연결 오류나 타임아웃으로 응답을 받지 못했습니다. |
 | `UnexpectedResponseException` | 성공 상태 코드를 받았지만 응답 형식이 문서와 다릅니다. |
+| `InvalidWebhookException` | 받은 웹훅의 본문이 깨졌거나 `messageKey`가 없습니다. |
 
 오류 코드의 뜻은 [핵클 응답 코드](https://message-docs.hackle.io/api/start/response-code)에서 확인합니다.
 예외 메시지와 이 패키지의 스택 트레이스 인자에는 API 키와 전화번호가 들어가지 않습니다. 앱과 라라벨의 스택
